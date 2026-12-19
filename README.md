@@ -72,6 +72,32 @@ BibliotecaOffline.log
 
 ## Changelog
 
+Historico completo em [CHANGELOG.md](CHANGELOG.md).
+
+### v2.0.3
+
+- Filtro de termos suspeitos no YouTube com limites de palavra (`\b`), evitando falsos positivos como *"Alive"*, *"Deliverance"*, *"Discovery"* e *"Recovery"*.
+- Cancelamento real na interface com `threading.Event` e encerramento imediato dos processos `yt-dlp`.
+- Busca no YouTube interrompe variacoes de termo ao detectar anti-bot/login/rate-limit.
+- Nomes de arquivo padronizados em `Artista - Titulo.mp3` com `--no-overwrites` (pula downloads ja existentes).
+- Extracao do caminho do MP3 lendo apenas `stdout`, migracao de cookies executada apenas na inicializacao e splash reduzida para 800ms.
+- Remocao de duplicacao em `core/spotify_parser.py` e adicao de testes unitarios em `tests/test_core.py`.
+
+### v2.0.2
+
+- Correcao da extracao de capa (`cover_url`) em albuns e faixas avulsas do Spotify via embed (`visualIdentity.image`), priorizando `640x640`.
+- Repasse automatico da capa da colecao (`default_cover_url`) para faixas sem imagem propria.
+
+### v2.0.1
+
+- Proibicao estrita de download de playbacks no Spotify e no YouTube, com `ytsearch10` e termos alternativos.
+- Correcao de falso-positivo em faixas ao vivo (`allowed_live`) e fallback de busca sem cookies.
+
+### v2.0.0
+
+- Metadados estruturados com `TrackInfo`, tags ID3v2.3 via `mutagen` e cache local de capas JPEG/PNG.
+- Atualizacao do `yt-dlp` para corrigir falhas `HTTP 403`.
+
 ### v1.0.11
 
 - Unifica toda a logica de download no `core/`: modo GUI e console passam a usar exatamente o mesmo pipeline.
