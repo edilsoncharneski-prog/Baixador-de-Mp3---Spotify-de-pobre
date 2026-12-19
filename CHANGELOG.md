@@ -9,6 +9,8 @@
 - Busca no YouTube (`find_youtube_result`) interrompe variações de query imediatamente ao detectar bloqueio anti-bot/login ou rate-limit (evitando retries redundantes).
 - Extração do caminho do MP3 em `_run_yt_dlp_download` passa a ler apenas `stdout`, sem misturar `stderr`.
 - Migração de `cookies.txt` legado executada apenas uma vez na inicialização da UI, eliminando I/O repetido a cada 2 segundos.
+- `summarize_download_error` agora relata explicitamente erros `HTTP Error 403` / `Forbidden`.
+- `yt-dlp.exe` atualizado de `2026.08.19` para `2026.12.12` (corrigindo `HTTP 403` no download de áudio).
 
 ### Changed
 
@@ -26,7 +28,7 @@
 - Versão do produto atualizada para `2.0.3`.
 - Executável: `release/BibliotecaOffline_v2.0.3.exe`.
 - Instalador Inno Setup: `release/BibliotecaOffline_Setup_v2.0.3.exe`.
-- SHA-256 do instalador: `746421F482E67000EDF02B99B9ED053BEF0993D2D650F78F7CF2785F4443721D`.
+- SHA-256 do instalador: `9E6D1F7E2A1F5368FD13AF77533227D403C8087C5AD9CCF873A0F071A54A7414`.
 
 ## [2.0.2] - 2026-11-06
 

@@ -203,6 +203,11 @@ def summarize_download_error(error_text: str, used_cookie_file: bool = False) ->
             "O YouTube retornou o video sem formato de audio. "
             "Instale o Node.js/Deno ou atualize o yt-dlp para resolver o challenge do YouTube."
         )
+    if "HTTP Error 403" in error_text or "Forbidden" in error_text:
+        return (
+            "YouTube recusou o download do audio (HTTP 403 Forbidden). "
+            "Tente atualizar o yt-dlp ou substituir o cookies.txt."
+        )
     return "Video nao encontrado ou bloqueado no YouTube."
 
 

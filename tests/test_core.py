@@ -6,6 +6,7 @@ from core.downloader import (
     sanitize_filename,
     should_retry_with_cookies,
     should_retry_without_cookies,
+    summarize_download_error,
 )
 from core.models import TrackInfo
 from core.spotify_parser import (
@@ -77,6 +78,10 @@ class TestDownloaderHelpers(unittest.TestCase):
         self.assertTrue(should_retry_with_cookies("Sign in to confirm you're not a bot"))
         self.assertTrue(should_retry_without_cookies("HTTP Error 403: Forbidden"))
         self.assertFalse(should_retry_with_cookies("Video unavailable"))
+
+    def test_summarize_403_error(self) -> None:
+        msg = summarize_download_error("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+        self.assertIn("403", msg)
 
 
 class TestSpotifyParser(unittest.TestCase):
