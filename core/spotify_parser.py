@@ -370,84 +370,11 @@ def filter_playback_tracks(tracks: list[TrackInfo], log=None) -> list[TrackInfo]
 
 def extract_playlist_data(playlist_url: str, log=None) -> tuple[str, str, list[str]]:
     """
-    Extrai (tipo, nome, faixas) de uma playlist, album ou faixa publica do Spotify
-    atraves do parsing do HTML da pagina embed (bloco __NEXT_DATA__), com paginacao
-    via GraphQL quando um access token esta disponivel. Playbacks sao estritamente proibidos.
+    Extrai (tipo, nome, faixas) de uma playlist, album ou faixa publica do Spotify.
+    Delega para `extract_playlist_data_with_metadata` para evitar duplicacao de logica.
     """
-    log = log or _noop_log
-    playlist_url = normalize_spotify_playlist_url(playlist_url, log)
-    collection_type, playlist_id = extract_spotify_collection(playlist_url)
-    embed_url = build_embed_playlist_url(playlist_url)
-
-    log("Conectando ao Spotify pela pagina embed...")
-    response = requests.get(embed_url, headers={"User-Agent": USER_AGENT}, timeout=20)
-    response.raise_for_status()
-    response.encoding = "utf-8"
-    log("Extraindo dados do Spotify...")
-    soup = BeautifulSoup(response.text, "html.parser")
-    script_tag = soup.find("script", id="__NEXT_DATA__")
-    if not script_tag:
-        raise ValueError("Nao foi possivel encontrar os dados do Spotify. O link e publico?")
-    try:
-        data = json.loads(script_tag.string)
-    except (json.JSONDecodeError, TypeError) as error:
-        raise ValueError(f"Erro ao ler JSON do Spotify: {error}") from error
-
-    if collection_type == "track":
-        entity = data["props"]["pageProps"]["state"]["data"]["entity"]
-        track_name = str(entity.get("title") or entity.get("name") or "Spotify")
-        if is_playback_title(track_name):
-            raise ValueError(f"A faixa '{track_name}' e um playback. Downloads de playback estao proibidos.")
-        artists = entity.get("artists") or []
-        artist_names = ", ".join(
-            str(artist.get("name"))
-            for artist in artists
-            if isinstance(artist, dict) and artist.get("name")
-        )
-        if not artist_names:
-            artist_names = "Artista desconhecido"
-        duration = entity.get("duration")
-        if duration:
-            log(f"Faixa individual: {track_name} | duracao: {int(duration) // 1000}s")
-        return collection_type, sanitize_folder_name(track_name), [f"{track_name} - {artist_names}"]
-
-    playlist_name = "Spotify"
-    try:
-        playlist_name = extract_playlist_name_from_embed_data(data)
-    except (KeyError, TypeError):
-        try:
-            playlist_name = extract_playlist_name_from_page_data(data)
-        except (KeyError, TypeError):
-            pass
-
-    access_token = extract_access_token_from_embed_data(data)
-    raw_tracks = None
-    if collection_type == "playlist" and access_token:
-        try:
-            log("Buscando todas as paginas da playlist...")
-            raw_tracks = fetch_all_tracks_from_graphql(playlist_id, access_token, log)
-        except (KeyError, TypeError, ValueError, requests.exceptions.RequestException) as error:
-            log(f"  Nao foi possivel paginar pelo Spotify: {error}")
-            log("  Usando lista inicial disponivel no embed.")
-
-    if not raw_tracks:
-        try:
-            raw_tracks = extract_tracks_from_embed_data(data)
-        except (KeyError, TypeError):
-            pass
-    if not raw_tracks:
-        try:
-            raw_tracks = extract_tracks_from_page_data(data)
-        except (KeyError, TypeError) as error:
-            raise ValueError(
-                "Erro ao analisar a estrutura de dados do Spotify. "
-                f"O layout do site pode ter mudado. Detalhes: {error}"
-            ) from error
-
-    valid_tracks = filter_playback_track_strings(raw_tracks, log)
-    if not valid_tracks:
-        raise ValueError("Todas as faixas desta colecao sao playbacks e foram proibidas.")
-    return collection_type, playlist_name, valid_tracks
+    collection_type, playlist_name, tracks = extract_playlist_data_with_metadata(playlist_url, log)
+    return collection_type, playlist_name, [track.search_query for track in tracks]
 
 
 def extract_playlist_data_with_metadata(playlist_url: str, log=None) -> tuple[str, str, list[TrackInfo]]:

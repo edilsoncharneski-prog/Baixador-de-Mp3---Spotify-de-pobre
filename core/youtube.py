@@ -78,6 +78,14 @@ def _has_phrase(text: str, phrase: str) -> bool:
     return bool(phrase and phrase in text)
 
 
+def _contains_term(text: str, term: str) -> bool:
+    """Verifica a presenca de um termo respeitando limites de palavra."""
+    if not text or not term:
+        return False
+    pattern = rf"(?<!\w){re.escape(term)}(?!\w)"
+    return bool(re.search(pattern, text))
+
+
 def contains_bad_result_term(
     title: str,
     original_query: str,
@@ -94,9 +102,9 @@ def contains_bad_result_term(
         if is_playback_title(normalized_title):
             return True
         for bad_channel in BAD_CHANNEL_TERMS:
-            if bad_channel in normalized_channel:
+            if _contains_term(normalized_channel, bad_channel):
                 return True
-        if re.search(r"\bpbk\b", normalized_channel) or re.search(r"\bpbk\b", normalized_title):
+        if _contains_term(normalized_channel, "pbk") or _contains_term(normalized_title, "pbk"):
             return True
 
     # 2. Descarte dos demais termos suspeitos
@@ -105,7 +113,7 @@ def contains_bad_result_term(
             continue
         if allowed_live and term in {"live", "ao vivo", "dvd", "show", "concert"}:
             continue
-        if term in normalized_title and term not in normalized_query:
+        if _contains_term(normalized_title, term) and not _contains_term(normalized_query, term):
             return True
 
     return False
@@ -154,7 +162,7 @@ def score_youtube_candidate(
     for term, penalty in PENALTIES.items():
         if allowed_live and term in {"live", "ao vivo", "dvd", "show", "concert"}:
             continue
-        if term in combined:
+        if _contains_term(combined, term):
             score += penalty
 
     return score, flags

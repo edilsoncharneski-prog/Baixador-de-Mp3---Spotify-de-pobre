@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -15,6 +17,21 @@ from core.tagger import apply_id3_tags
 
 APP_NAME = "Biblioteca Offline"
 MAX_PARALLEL_DOWNLOADS = 3
+INVALID_FILENAME_CHARS = r'[\\/:*?"<>|]'
+
+
+def sanitize_filename(name: str, max_length: int = 150) -> str:
+    """Sanitiza um nome de arquivo para uso seguro no Windows."""
+    clean = re.sub(INVALID_FILENAME_CHARS, "", str(name))
+    clean = re.sub(r"\s+", " ", clean).strip(" .")
+    return clean[:max_length].strip(" .") or "faixa"
+
+
+def build_output_stem(track_info: TrackInfo) -> str:
+    """Monta um nome base padronizado (Artista - Titulo) para o arquivo MP3."""
+    if track_info.artist and track_info.title:
+        return sanitize_filename(f"{track_info.artist} - {track_info.title}")
+    return sanitize_filename(track_info.title or track_info.artist or "faixa")
 
 
 def _noop_log(message: str) -> None:
@@ -233,6 +250,7 @@ def find_youtube_result(
     cookie_file: Path | None,
     log=None,
     album_name: str = "",
+    cancel_event: threading.Event | None = None,
 ) -> tuple[str | None, str | None, str]:
     """Consulta resultados do YouTube (descartando playbacks e resultados ruins) e escolhe o melhor."""
     log = log or _noop_log
@@ -243,6 +261,8 @@ def find_youtube_result(
 
     last_error = ""
     for current_search in queries_to_try:
+        if cancel_event and cancel_event.is_set():
+            return None, None, "Download cancelado pelo usuario."
         command = [
             str(yt_dlp_path), "--flat-playlist", "--skip-download",
             "--dump-single-json", "--no-warnings", current_search,
@@ -252,16 +272,23 @@ def find_youtube_result(
         clean_search = current_search.replace("ytsearch10:", "")
         log(f"  Consultando YouTube: {clean_search}")
         try:
-            result = subprocess.run(
-                command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                shell=False, env=get_external_process_env(), timeout=120, **get_external_process_options(),
+            result = _run_subprocess(
+                command,
+                timeout=120,
+                cancel_event=cancel_event,
             )
         except (FileNotFoundError, PermissionError, subprocess.TimeoutExpired) as error:
             return None, None, f"Erro ao buscar no YouTube: {error}"
 
+        if result is None:
+            return None, None, "Download cancelado pelo usuario."
+
         if result.returncode != 0:
             error_text = "\n".join(part.strip() for part in [result.stdout, result.stderr] if part and part.strip())
             last_error = error_text or f"yt-dlp retornou codigo {result.returncode} ao buscar."
+            if should_retry_with_cookies(last_error):
+                log("  Bloqueio/rate-limit detectado na busca; interrompendo variacoes de termo.")
+                break
             continue
         try:
             payload = json.loads(result.stdout)
@@ -286,6 +313,50 @@ def find_youtube_result(
     return None, None, last_error or "Nenhum resultado valido (nao-playback) foi encontrado no YouTube."
 
 
+def _run_subprocess(
+    command: list[str],
+    cwd: str | None = None,
+    timeout: int = 120,
+    cancel_event: threading.Event | None = None,
+) -> subprocess.CompletedProcess[str] | None:
+    """Executa subprocesso com suporte a cancelamento cooperativo. Retorna None se cancelado."""
+    if cancel_event and cancel_event.is_set():
+        return None
+
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+        env=get_external_process_env(),
+        **get_external_process_options(),
+    )
+    deadline = time.monotonic() + timeout
+    while True:
+        if cancel_event and cancel_event.is_set():
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+            except OSError:
+                pass
+            return None
+        try:
+            stdout, stderr = proc.communicate(timeout=0.2)
+            return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+                raise subprocess.TimeoutExpired(command, timeout, output=stdout, stderr=stderr)
+
+
 def _run_yt_dlp_download(
     yt_dlp_path: Path,
     target_url: str,
@@ -294,11 +365,12 @@ def _run_yt_dlp_download(
     ffmpeg_location: str | None,
     cookie_path: Path | None,
     log,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[bool, str, Path | None]:
     command = [
         str(yt_dlp_path), *get_youtube_runtime_args(), "--format", "bestaudio/best", "--check-formats",
         "--extract-audio", "--audio-format", "mp3", "--audio-quality", "192K",
-        "--no-playlist", "--no-warnings", "--windows-filenames",
+        "--no-playlist", "--no-overwrites", "--no-warnings", "--windows-filenames",
         "--print", "after_move:filepath", "--output", output_template,
     ]
     if ffmpeg_location:
@@ -309,10 +381,11 @@ def _run_yt_dlp_download(
     safe_command = " ".join(f'"{part}"' if " " in part else part for part in command)
     log(f"  Comando externo: {safe_command}")
     try:
-        result = subprocess.run(
-            command, cwd=output_dir, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", shell=False, env=get_external_process_env(),
-            timeout=1800, **get_external_process_options(),
+        result = _run_subprocess(
+            command,
+            cwd=output_dir,
+            timeout=1800,
+            cancel_event=cancel_event,
         )
     except FileNotFoundError:
         return False, f"Executavel nao encontrado: {yt_dlp_path}", None
@@ -321,14 +394,20 @@ def _run_yt_dlp_download(
     except subprocess.TimeoutExpired as error:
         return False, f"Timeout no yt-dlp apos {error.timeout} segundos.", None
 
-    combined_output = "\n".join(part.strip() for part in [result.stdout, result.stderr] if part and part.strip())
+    if result is None:
+        log("    Download cancelado pelo usuario.")
+        return False, "Download cancelado pelo usuario.", None
+
+    stdout_text = (result.stdout or "").strip()
+    stderr_text = (result.stderr or "").strip()
+    combined_output = "\n".join(part for part in [stdout_text, stderr_text] if part)
     if combined_output:
         for line in combined_output.splitlines()[-18:]:
             log(f"    {line}")
     if result.returncode == 0:
         log("    Download concluido e convertido para MP3.")
         mp3_path = None
-        for line in reversed(combined_output.splitlines()):
+        for line in reversed(stdout_text.splitlines()):
             candidate = Path(line.strip().strip('"'))
             if candidate.suffix.lower() == ".mp3":
                 mp3_path = candidate if candidate.is_absolute() else Path(output_dir) / candidate
@@ -348,12 +427,16 @@ def download_music(
     ffmpeg_location: str | None = None,
     log=None,
     source_album: str = "",
+    cancel_event: threading.Event | None = None,
 ) -> tuple[bool, str]:
     """
-    Busca no YouTube (5 resultados pontuados), baixa e converte para MP3 usando
+    Busca no YouTube (10 resultados pontuados), baixa e converte para MP3 usando
     yt-dlp + FFmpeg, com retry automatico com/sem cookies conforme o erro.
     """
     log = log or _noop_log
+    if cancel_event and cancel_event.is_set():
+        return False, "Download cancelado pelo usuario."
+
     track_info = ensure_track_info(search_query)
     search_query = track_info.search_query
     if is_playback_title(track_info.title) or is_playback_title(search_query):
@@ -368,7 +451,13 @@ def download_music(
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    output_template = str(output_path / "%(title)s.%(ext)s")
+    output_stem = build_output_stem(track_info)
+    expected_mp3 = output_path / f"{output_stem}.mp3"
+    if expected_mp3.is_file() and expected_mp3.stat().st_size > 0:
+        log(f"  Arquivo ja existe ({expected_mp3.name}); pulando download.")
+        return True, "OK"
+
+    output_template = str(output_path / f"{output_stem}.%(ext)s")
     cookie_file = get_cookie_file_path()
     using_cookie_file = bool(cookie_file)
     log(f"  URL/processamento: {search_query}")
@@ -378,11 +467,15 @@ def download_music(
     target_url = None
     search_error = ""
     for cookie_mode in search_cookie_modes:
+        if cancel_event and cancel_event.is_set():
+            return False, "Download cancelado pelo usuario."
         target_url, _, search_error = find_youtube_result(
-            yt_dlp_path, search_query, cookie_mode, log, source_album
+            yt_dlp_path, search_query, cookie_mode, log, source_album, cancel_event=cancel_event
         )
         if target_url:
             break
+        if cancel_event and cancel_event.is_set():
+            return False, "Download cancelado pelo usuario."
         if cookie_mode and None in search_cookie_modes:
             log("  Busca com cookies falhou; repetindo a consulta sem cookies.")
     if not target_url:
@@ -391,17 +484,23 @@ def download_music(
 
     cookie_modes: list[Path | None] = [cookie_file] if cookie_file else [None]
     attempt = 0
+    error_text = ""
     while attempt < len(cookie_modes):
+        if cancel_event and cancel_event.is_set():
+            return False, "Download cancelado pelo usuario."
         cookie_path = cookie_modes[attempt]
         attempt += 1
         success, error_text, mp3_path = _run_yt_dlp_download(
             yt_dlp_path, target_url, output_dir, output_template,
-            ffmpeg_location, cookie_path, log,
+            ffmpeg_location, cookie_path, log, cancel_event=cancel_event,
         )
+        if cancel_event and cancel_event.is_set():
+            return False, "Download cancelado pelo usuario."
         if success:
-            if mp3_path and isinstance(track_info, TrackInfo):
+            resolved_mp3 = mp3_path or (expected_mp3 if expected_mp3.is_file() else None)
+            if resolved_mp3 and isinstance(track_info, TrackInfo):
                 tagger_cache = Path(output_dir) / ".metadata" / "covers"
-                if apply_id3_tags(mp3_path, track_info, tagger_cache, log):
+                if apply_id3_tags(resolved_mp3, track_info, tagger_cache, log):
                     log("    Metadados Spotify aplicados ao MP3.")
                 else:
                     log("    Download mantido; tagging Spotify nao foi concluido.")

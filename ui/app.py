@@ -30,7 +30,7 @@ from icon_data import ICON_DATA_BASE64
 
 
 APP_EXECUTABLE_NAME = "BibliotecaOffline"
-APP_VERSION = "2.0.2"
+APP_VERSION = "2.0.3"
 APP_AUTHOR = "Edilson Charneski"
 APP_COPYRIGHT = "Copyright (c) 2026 Edilson Charneski."
 APP_USAGE_NOTE = (
@@ -165,7 +165,7 @@ class BibliotecaOfflineApp(customtkinter.CTk):
         self.worker_thread: threading.Thread | None = None
         self.destination_root = get_default_destination_root()
         self.last_output_dir: Path | None = None
-        self.cancel_requested = False
+        self.cancel_event = threading.Event()
         self.log_file_path = get_log_file_path()
         self.show_technical_log_var = tk.BooleanVar(value=False)
 
@@ -402,6 +402,7 @@ class BibliotecaOfflineApp(customtkinter.CTk):
         )
         self.about_button.grid(row=0, column=1, sticky="e")
 
+        migrate_legacy_cookie_file()
         self.update_cookie_status()
         self.after(100, self.process_log_queue)
         self.after(2000, self.refresh_cookie_status)
@@ -436,7 +437,6 @@ class BibliotecaOfflineApp(customtkinter.CTk):
         self.append_log(message, technical=True)
 
     def update_cookie_status(self) -> None:
-        migrate_legacy_cookie_file()
         cookie_file = get_cookie_file_path()
         if cookie_file:
             self.cookie_status_light.configure(fg_color=COOKIE_OK)
@@ -679,9 +679,9 @@ class BibliotecaOfflineApp(customtkinter.CTk):
         if not self.worker_thread or not self.worker_thread.is_alive():
             return
 
-        self.cancel_requested = True
+        self.cancel_event.set()
         self.cancel_button.configure(state="disabled", text="Cancelando...")
-        self.append_log("Cancelamento solicitado. O app vai parar antes da proxima musica.")
+        self.append_log("Cancelamento solicitado. Interrompendo downloads em andamento...")
 
     def process_log_queue(self) -> None:
         while not self.log_queue.empty():
@@ -714,7 +714,7 @@ class BibliotecaOfflineApp(customtkinter.CTk):
         self.destination_entry.delete(0, "end")
         self.destination_entry.insert(0, str(self.destination_root))
         self.last_output_dir = None
-        self.cancel_requested = False
+        self.cancel_event.clear()
         self.open_folder_button.configure(state="disabled")
         self.set_progress(0, 0)
         self.set_current_track(None)
@@ -815,20 +815,21 @@ class BibliotecaOfflineApp(customtkinter.CTk):
                     ffmpeg_location,
                     prefixed_log,
                     source_album,
+                    cancel_event=self.cancel_event,
                 )
                 return index, track, success, message
 
             next_index = 1
             pending: dict[concurrent.futures.Future, tuple[int, str]] = {}
             with concurrent.futures.ThreadPoolExecutor(max_workers=active_downloads) as executor:
-                while next_index <= total_tracks and len(pending) < active_downloads and not self.cancel_requested:
+                while next_index <= total_tracks and len(pending) < active_downloads and not self.cancel_event.is_set():
                     track = tracks[next_index - 1]
                     self.append_log(f"[{next_index}/{total_tracks}] Entrou na fila: {track}")
                     pending[executor.submit(run_track_download, next_index, track)] = (next_index, track)
                     next_index += 1
 
                 while pending:
-                    if self.cancel_requested:
+                    if self.cancel_event.is_set():
                         for future in pending:
                             future.cancel()
                         self.append_log("Download cancelado pelo usuario.")
@@ -874,13 +875,13 @@ class BibliotecaOfflineApp(customtkinter.CTk):
                             remaining,
                         )
 
-                        while next_index <= total_tracks and len(pending) < active_downloads and not self.cancel_requested:
+                        while next_index <= total_tracks and len(pending) < active_downloads and not self.cancel_event.is_set():
                             next_track = tracks[next_index - 1]
                             self.append_log(f"[{next_index}/{total_tracks}] Entrou na fila: {next_track}")
                             pending[executor.submit(run_track_download, next_index, next_track)] = (next_index, next_track)
                             next_index += 1
 
-            canceled = self.cancel_requested
+            canceled = self.cancel_event.is_set()
             completed = successes + len(failures)
             remaining = max(len(tracks) - completed, 0)
             self.append_technical_log("-" * 70)
@@ -922,7 +923,7 @@ def main() -> None:
         splash.destroy()
 
     splash = SplashScreen()
-    splash.after(3000, close_splash)
+    splash.after(800, close_splash)
     splash.mainloop()
 
     app = BibliotecaOfflineApp()
