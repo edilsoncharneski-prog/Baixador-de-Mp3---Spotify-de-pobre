@@ -9,6 +9,8 @@ Aplicativo desktop para Windows que transforma **playlists, álbuns e faixas pú
 
 **[⬇️ Baixar a última versão (Instalador Windows)](https://github.com/edilsoncharneski-prog/biblioteca-offline/releases/latest)**
 
+![Biblioteca Offline em execução](docs/screenshot.png)
+
 ---
 
 ## Por que criei isso?
