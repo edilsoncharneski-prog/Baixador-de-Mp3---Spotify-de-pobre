@@ -80,7 +80,9 @@ def get_default_destination_root() -> Path:
 
 def normalize_destination_path(destination_text: str) -> Path:
     clean_text = destination_text.strip().strip('"')
-    if re.match(r"^[A-Za-z]:[^\\/]", clean_text):
+    if re.match(r"^[A-Za-z]:$", clean_text):
+        clean_text = f"{clean_text}\\"
+    elif re.match(r"^[A-Za-z]:[^\\/]", clean_text):
         clean_text = f"{clean_text[:2]}\\{clean_text[2:]}"
     return Path(clean_text).expanduser()
 

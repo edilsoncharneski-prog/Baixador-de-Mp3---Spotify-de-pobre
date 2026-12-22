@@ -18,6 +18,10 @@ PENALTIES = {
     "playback": -1000,
     "play back": -1000,
     "backing track": -1000,
+    "album completo": -500,
+    "dvd completo": -500,
+    "full album": -500,
+    "completo": -200,
     "cover": -80,
     "instrumental": -60,
     "remix": -50,
@@ -34,7 +38,9 @@ BAD_RESULT_TERMS = [
     "playback", "play back", "play-back", "backing track",
     "karaoke", "cover", "instrumental", "nightcore", "sped up", "slowed",
     "remix", "live", "aula", "tutorial",
+    "album completo", "dvd completo", "full album",
 ]
+MAX_TRACK_DURATION_SECONDS = 15 * 60
 BAD_CHANNEL_TERMS = [
     "playback", "play back", "play-back", "backing track", "karaoke",
 ]
@@ -65,7 +71,7 @@ def split_track_search_query(search_query: str) -> tuple[str, str]:
     if " - " not in search_query:
         return search_query.strip(), ""
 
-    track_name, artist_name = search_query.split(" - ", 1)
+    track_name, artist_name = search_query.rsplit(" - ", 1)
     return track_name.strip(), artist_name.strip()
 
 
@@ -123,15 +129,20 @@ def score_youtube_candidate(
     candidate: dict[str, Any],
     search_query: str,
     album_name: str = "",
+    track_name: str = "",
+    artist_name: str = "",
 ) -> tuple[int, dict[str, bool]]:
     """Pontua um resultado do yt-dlp usando titulo e canal publicos."""
-    track_name, artist_name = split_track_search_query(search_query)
+    parsed_track, parsed_artist = split_track_search_query(search_query)
+    track_name = track_name or parsed_track
+    artist_name = artist_name or parsed_artist
     title = normalize_text(str(candidate.get("title") or ""))
     channel = normalize_text(
         str(candidate.get("channel") or candidate.get("uploader") or "")
     )
     combined = f"{title} {channel}"
     normalized_track = normalize_text(track_name)
+    normalized_query = normalize_text(search_query)
     main_artist = normalize_text(artist_name.split(",", 1)[0])
 
     flags = {
@@ -162,8 +173,12 @@ def score_youtube_candidate(
     for term, penalty in PENALTIES.items():
         if allowed_live and term in {"live", "ao vivo", "dvd", "show", "concert"}:
             continue
-        if _contains_term(combined, term):
+        if _contains_term(combined, term) and not _contains_term(normalized_query, term):
             score += penalty
+
+    duration = candidate.get("duration")
+    if isinstance(duration, (int, float)) and duration > MAX_TRACK_DURATION_SECONDS:
+        score -= 500
 
     return score, flags
 
@@ -173,15 +188,19 @@ def choose_youtube_result(
     search_query: str,
     album_name: str = "",
     log=None,
+    track_name: str = "",
+    artist_name: str = "",
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """
     Ordena candidatos por score e pelos criterios de desempate definidos.
     Resultados com titulo ou canal suspeito (playback, karaoke, cover, live indevido,
-    etc. ausentes da busca original) sao estritamente descartados antes da pontuacao.
+    album completo etc. ausentes da busca original) sao estritamente descartados antes da pontuacao.
     """
     scored = []
-    track_name, _ = split_track_search_query(search_query)
-    allowed_live = is_live_source(track_name, album_name)
+    parsed_track, parsed_artist = split_track_search_query(search_query)
+    resolved_track = track_name or parsed_track
+    resolved_artist = artist_name or parsed_artist
+    allowed_live = is_live_source(resolved_track, album_name)
 
     for entry in entries:
         if not isinstance(entry, dict):
@@ -195,7 +214,13 @@ def choose_youtube_result(
             if log:
                 log(f"  Descartado por titulo/canal proibido (playback/suspeito): {title} [{channel}]")
             continue
-        score, flags = score_youtube_candidate(entry, search_query, album_name)
+        score, flags = score_youtube_candidate(
+            entry,
+            search_query,
+            album_name,
+            track_name=resolved_track,
+            artist_name=resolved_artist,
+        )
         if score < -100:
             if log:
                 log(f"  Descartado por pontuacao proibida ({score}): {title}")

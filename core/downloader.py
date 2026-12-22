@@ -256,6 +256,8 @@ def find_youtube_result(
     log=None,
     album_name: str = "",
     cancel_event: threading.Event | None = None,
+    track_name: str = "",
+    artist_name: str = "",
 ) -> tuple[str | None, str | None, str]:
     """Consulta resultados do YouTube (descartando playbacks e resultados ruins) e escolhe o melhor."""
     log = log or _noop_log
@@ -302,7 +304,14 @@ def find_youtube_result(
             continue
 
         entries = payload.get("entries", []) if isinstance(payload, dict) else []
-        selected, scored = choose_youtube_result(entries, search_query, album_name, log)
+        selected, scored = choose_youtube_result(
+            entries,
+            search_query,
+            album_name,
+            log,
+            track_name=track_name,
+            artist_name=artist_name,
+        )
         for index, item in enumerate(scored, start=1):
             entry = item["entry"]
             channel = entry.get("channel") or entry.get("uploader") or "-"
@@ -475,7 +484,14 @@ def download_music(
         if cancel_event and cancel_event.is_set():
             return False, "Download cancelado pelo usuario."
         target_url, _, search_error = find_youtube_result(
-            yt_dlp_path, search_query, cookie_mode, log, source_album, cancel_event=cancel_event
+            yt_dlp_path,
+            search_query,
+            cookie_mode,
+            log,
+            source_album,
+            cancel_event=cancel_event,
+            track_name=track_info.title,
+            artist_name=track_info.artist,
         )
         if target_url:
             break

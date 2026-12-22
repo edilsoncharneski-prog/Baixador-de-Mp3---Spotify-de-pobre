@@ -14,7 +14,12 @@ from core.spotify_parser import (
     extract_spotify_collection,
     extract_track_info_from_embed_data,
 )
-from core.youtube import contains_bad_result_term, score_youtube_candidate
+from core.youtube import (
+    choose_youtube_result,
+    contains_bad_result_term,
+    score_youtube_candidate,
+    split_track_search_query,
+)
 
 
 class TestYouTubeFilter(unittest.TestCase):
@@ -64,6 +69,50 @@ class TestYouTubeFilter(unittest.TestCase):
             "Alive - Pearl Jam",
         )
         self.assertGreater(score, 50)
+
+    def test_split_track_search_query_handles_ao_vivo_hyphen(self) -> None:
+        track, artist = split_track_search_query("Diferentão - Ao Vivo - Dilsinho")
+        self.assertEqual(track, "Diferentão - Ao Vivo")
+        self.assertEqual(artist, "Dilsinho")
+
+    def test_rejects_full_album_and_prefers_live_track(self) -> None:
+        entries = [
+            {
+                "title": "Dilsinho - Pagode do Diferentão 2 (Completo)",
+                "channel": "Dilsinho",
+                "url": "https://www.youtube.com/watch?v=fullalbum",
+            },
+            {
+                "title": "Dilsinho - Diferentão (Ao Vivo)",
+                "channel": "Dilsinho",
+                "url": "https://www.youtube.com/watch?v=singletrack",
+            },
+        ]
+        selected, _ = choose_youtube_result(
+            entries,
+            "Diferentão - Ao Vivo - Dilsinho",
+            track_name="Diferentão - Ao Vivo",
+            artist_name="Dilsinho",
+        )
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["target"], "https://www.youtube.com/watch?v=singletrack")
+
+    def test_rejects_excessive_duration_video(self) -> None:
+        entries = [
+            {
+                "title": "Dilsinho - Diferentão (Ao Vivo)",
+                "channel": "Dilsinho",
+                "duration": 3600,
+                "url": "https://www.youtube.com/watch?v=toolong",
+            },
+        ]
+        selected, _ = choose_youtube_result(
+            entries,
+            "Diferentão - Ao Vivo - Dilsinho",
+            track_name="Diferentão - Ao Vivo",
+            artist_name="Dilsinho",
+        )
+        self.assertIsNone(selected)
 
 
 class TestDownloaderHelpers(unittest.TestCase):
