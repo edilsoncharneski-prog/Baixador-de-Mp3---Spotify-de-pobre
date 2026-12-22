@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.4] - 2026-12-21
+
+### Fixed
+
+- Score do YouTube (`core/youtube.py` e `core/downloader.py`) agora recebe `track_name` e `artist_name` separados e usa `rsplit(" - ", 1)` como fallback, evitando que faixas com `" - Ao Vivo"` percam a identificação de ao vivo e sejam penalizadas.
+- Penalidade/descarte para vídeos de álbum/DVD completo (`album completo`, `dvd completo`, `full album`, `completo`) quando ausentes da busca original.
+- Descarte automático (`-500`) para vídeos com duração acima de 15 minutos (`MAX_TRACK_DURATION_SECONDS = 900`).
+- `normalize_destination_path` (`ui/app.py`) agora normaliza unidade raiz sem barra (ex.: `D:` → `D:\`), evitando criação de pasta duplicada.
+
+### Added
+
+- Testes de regressão em `tests/test_core.py` para `split_track_search_query`, escolha de faixa ao vivo vs álbum completo e limite de duração (15/15 OK).
+
+### Packaging
+
+- Versão do produto atualizada para `2.0.4`.
+- Executável: `release/BibliotecaOffline_v2.0.4.exe`.
+- Instalador Inno Setup: `release/BibliotecaOffline_Setup_v2.0.4.exe`.
+- SHA-256 do instalador: `25B6E440755E0E9BA60574D3F98B598611B7824CACC6838076809A38ED5FA00E`.
+
 ## [2.0.3] - 2026-12-19
 
 ### Fixed

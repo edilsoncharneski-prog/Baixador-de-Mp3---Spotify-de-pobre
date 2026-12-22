@@ -2,7 +2,7 @@
 
 Aplicativo desktop para Windows que transforma **playlists, álbuns e faixas públicas do Spotify** em uma biblioteca local de arquivos **MP3** organizados, com **tags ID3v2.3** e **capa do álbum** — pronto para usar no **pendrive**, **som automotivo** ou qualquer player offline.
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-v2.0.3-d4af37)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-v2.0.4-d4af37)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Release](https://img.shields.io/github/v/release/edilsoncharneski-prog/biblioteca-offline?color=39d98a&label=download)
@@ -37,7 +37,7 @@ Em vez de obrigar o usuário a instalar Python, FFmpeg, Deno e ficar digitando c
 
 ## Como usar (Windows)
 
-1. Baixe o **`BibliotecaOffline_Setup_v2.0.3.exe`** na aba [**Releases**](https://github.com/edilsoncharneski-prog/biblioteca-offline/releases/latest).
+1. Baixe o **`BibliotecaOffline_Setup_v2.0.4.exe`** na aba [**Releases**](https://github.com/edilsoncharneski-prog/biblioteca-offline/releases/latest).
 2. Execute o instalador e abra o **Biblioteca Offline**.
 3. Cole a URL pública de uma **playlist**, **álbum** ou **faixa** do Spotify.
 4. Escolha a pasta de destino (padrão: `C:\Users\SEU_USUARIO\Music\Biblioteca Offline`).
@@ -105,7 +105,7 @@ Gerar instalador com Inno Setup:
 
 ```text
 installer/BibliotecaOffline.iss
-release/BibliotecaOffline_Setup_v2.0.3.exe
+release/BibliotecaOffline_Setup_v2.0.4.exe
 ```
 
 ---
@@ -113,6 +113,13 @@ release/BibliotecaOffline_Setup_v2.0.3.exe
 ## Changelog
 
 Histórico completo em [CHANGELOG.md](CHANGELOG.md).
+
+### v2.0.4
+
+- Corrige a escolha de vídeos em faixas com `" - Ao Vivo"` no título (passa título e artista separados ao score e usa `rsplit` como fallback).
+- Penaliza/descarta álbuns e DVDs completos (`album completo`, `dvd completo`, `full album`, `completo`) e vídeos com duração acima de 15 minutos.
+- Corrige normalização de unidade raiz sem barra (ex.: `D:` → `D:\`), evitando criação de pasta duplicada.
+- Adiciona testes de regressão em `tests/test_core.py` (15/15 OK).
 
 ### v2.0.3
 
